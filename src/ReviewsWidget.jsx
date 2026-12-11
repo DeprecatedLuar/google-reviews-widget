@@ -1,16 +1,35 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Slider from "react-slick";
 import "slick-carousel/slick/slick.css";
 import "./ReviewsWidget.css";
 
 /**
  * Supported input formats (all normalized to internal schema):
- * 1. Simple: { name, stars, text, reviewUrl, profilePhotoUrl }
+ * 1. Compass Apify actor (compass/Google-Maps-Reviews-Scraper):
+ *    { name, stars, text, reviewUrl, reviewerPhotoUrl | profilePhotoUrl }
  * 2. Google Maps: { authorName, rating, text, authorUrl, authorPhoto }
  * 3. Scraper: { reviewer_name, rating, content, review_url, reviewer_photo_url }
+ *
+ * Reviews without text are rating-only and skipped silently.
+ * Reviews without an integer rating 1-5 are skipped and reported.
  */
 
 const TRUNCATE_LENGTH = 150;
+const MIN_STARS = 1;
+const MAX_STARS = 5;
+const DEFAULT_LOCALE = "en";
+const STRINGS = {
+  en: { readMore: "Read more", readLess: "Read less" },
+  "pt-BR": { readMore: "Ler mais", readLess: "Ler menos" },
+};
+
+function pickText(r) {
+  return [r.text, r.content].find((t) => typeof t === "string" && t.trim() !== "") ?? null;
+}
+
+function isValidStars(stars) {
+  return Number.isInteger(stars) && stars >= MIN_STARS && stars <= MAX_STARS;
+}
 
 function NextArrow({ onClick }) {
   return (
@@ -46,7 +65,7 @@ function Star({ filled }) {
   );
 }
 
-function ReviewCard({ review, isExpanded, onToggleExpand }) {
+function ReviewCard({ review, isExpanded, onToggleExpand, strings }) {
   const { reviewer, starRating, comment } = review;
 
   const shouldTruncate = comment && comment.length > TRUNCATE_LENGTH;
@@ -71,7 +90,7 @@ function ReviewCard({ review, isExpanded, onToggleExpand }) {
             className="read-more-btn"
             onClick={onToggleExpand}
           >
-            {isExpanded ? "Read less" : "Read more"}
+            {isExpanded ? strings.readLess : strings.readMore}
           </button>
         )}
       </div>
@@ -118,12 +137,22 @@ function CustomPaging({ currentSlide, slideCount }) {
   return <div className="review-dots">{dots}</div>;
 }
 
-export default function ReviewsWidget({ src }) {
+export default function ReviewsWidget({ src, locale }) {
   const [reviews, setReviews] = useState(null);
-  const [error, setError] = useState(null);
   const [currentSlide, setCurrentSlide] = useState(0);
   const [slidesToShow, setSlidesToShow] = useState(3);
   const [isExpanded, setIsExpanded] = useState(false);
+  const rootRef = useRef(null);
+  const sliderRef = useRef(null);
+
+  const strings = STRINGS[locale] ?? STRINGS[DEFAULT_LOCALE];
+
+  useEffect(() => {
+    if (!STRINGS[locale]) {
+      const reason = locale ? `Unknown locale "${locale}"` : "No locale given";
+      console.warn(`[ReviewsWidget] ${reason}, falling back to "${DEFAULT_LOCALE}"`);
+    }
+  }, [locale]);
 
   // Handle responsive slides
   useEffect(() => {
@@ -143,54 +172,58 @@ export default function ReviewsWidget({ src }) {
     return () => window.removeEventListener('resize', updateSlidesToShow);
   }, []);
 
+  // Expanded: collapse on any pointerdown outside the widget
   useEffect(() => {
-    console.log("[ReviewsWidget] Fetching reviews from:", src);
+    if (!isExpanded) return;
+    const collapseOnOutside = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) {
+        setIsExpanded(false);
+      }
+    };
+    document.addEventListener("pointerdown", collapseOnOutside);
+    return () => document.removeEventListener("pointerdown", collapseOnOutside);
+  }, [isExpanded]);
+
+  // react-slick does not resume a paused slider when autoplay turns back on
+  useEffect(() => {
+    if (!isExpanded) sliderRef.current?.slickPlay();
+  }, [isExpanded]);
+
+  useEffect(() => {
     fetch(src)
       .then((res) => {
-        console.log("[ReviewsWidget] Fetch response:", res.status, res.ok);
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}: ${res.statusText}`);
         }
         return res.json();
       })
       .then((data) => {
-        console.log("[ReviewsWidget] Received", data?.length, "reviews");
-
         // Normalize all formats to internal schema at the boundary
-        const normalized = data
-          .filter((r) => r.text != null || r.content != null)
-          .map((r) => ({
+        const withText = data
+          .map((r) => ({ r, text: pickText(r) }))
+          .filter(({ text }) => text !== null)
+          .map(({ r, text }) => ({
             name: r.name ?? r.authorName ?? r.reviewer_name ?? "Anonymous",
-            stars: r.stars ?? r.rating ?? 5,
-            text: r.text ?? r.content ?? "",
+            stars: r.stars ?? r.rating,
+            text,
             url: r.reviewUrl ?? r.authorUrl ?? r.review_url ?? null,
-            photo: r.profilePhotoUrl ?? r.authorPhoto ?? r.reviewer_photo_url ?? null
+            photo: r.profilePhotoUrl ?? r.reviewerPhotoUrl ?? r.authorPhoto ?? r.reviewer_photo_url ?? null
           }));
 
-        console.log("[ReviewsWidget] Normalized to", normalized.length, "reviews");
+        const normalized = withText.filter((r) => isValidStars(r.stars));
+        const dropped = withText.length - normalized.length;
+        if (dropped > 0) {
+          console.error(`[ReviewsWidget] Dropped ${dropped} review(s) without an integer rating ${MIN_STARS}-${MAX_STARS}`);
+        }
+
         setReviews(normalized);
       })
       .catch((err) => {
         console.error("[ReviewsWidget] Error loading reviews:", err);
-        setError(err.message);
       });
   }, [src]);
 
-  if (error) {
-    return (
-      <div className="flex items-center justify-center py-12 text-red-500 text-sm">
-        Error loading reviews: {error}
-      </div>
-    );
-  }
-
-  if (reviews === null) {
-    return (
-      <div className="flex items-center justify-center py-12 text-gray-400 text-sm">
-        Loading reviews…
-      </div>
-    );
-  }
+  if (reviews === null) return null;
 
   const settings = {
     dots: false,
@@ -198,7 +231,7 @@ export default function ReviewsWidget({ src }) {
     speed: 500,
     slidesToShow: slidesToShow,
     slidesToScroll: 1,
-    autoplay: true,
+    autoplay: !isExpanded,
     autoplaySpeed: 4000,
     nextArrow: <NextArrow />,
     prevArrow: <PrevArrow />,
@@ -231,13 +264,14 @@ export default function ReviewsWidget({ src }) {
   });
 
   return (
-    <div className="reviews-widget">
-      <Slider {...settings}>
+    <div className="reviews-widget" ref={rootRef}>
+      <Slider ref={sliderRef} {...settings}>
         {transformedReviews.map((review, idx) => (
           <ReviewCard
             key={idx}
             review={review}
             isExpanded={isExpanded}
+            strings={strings}
             onToggleExpand={() => setIsExpanded(!isExpanded)}
           />
         ))}
