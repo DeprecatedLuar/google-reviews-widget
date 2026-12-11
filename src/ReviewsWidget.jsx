@@ -216,6 +216,11 @@ export default function ReviewsWidget({ src, locale }) {
           console.error(`[ReviewsWidget] Dropped ${dropped} review(s) without an integer rating ${MIN_STARS}-${MAX_STARS}`);
         }
 
+        if (normalized.length === 0) {
+          console.error(`[ReviewsWidget] No renderable reviews found in ${src}`);
+          return;
+        }
+
         setReviews(normalized);
       })
       .catch((err) => {

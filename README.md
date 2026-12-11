@@ -50,7 +50,7 @@ Localized strings:
 - Autoplays every 4 seconds.
 - Text longer than 150 characters is truncated with a "Read more" button. Expanding pauses autoplay; "Read less" or a pointer press anywhere outside the widget collapses it and resumes autoplay. All cards share one expanded state, so the layout stays stable.
 - Pagination shows dots below 100 reviews and a `current / total` counter from 100 up.
-- Renders nothing while loading. If the fetch fails it renders nothing and logs a `console.error`.
+- Renders nothing while loading. If the fetch fails, or no review survives the skipping rules below, it renders nothing and logs a `console.error`.
 
 ## JSON format
 
