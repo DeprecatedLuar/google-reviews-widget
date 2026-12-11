@@ -1,81 +1,72 @@
 # Google Reviews Widget
 
-Self-contained embeddable Google reviews carousel. Drop into any website with zero dependencies.
+React carousel of Google reviews, loaded from a JSON file.
 
-## Features
+## Install
 
-- **Standalone**: Bundles React + all dependencies (210KB gzipped: ~64KB)
-- **Zero config**: Just add 2 lines of HTML
-- **Responsive**: Mobile-first design with smart breakpoints
-- **Custom carousel**: React Slick with Google Reviews styling
-- **Smart pagination**: Dots for <100 reviews, counter for ≥100
+Add it as a git dependency:
+
+```bash
+npm install github:DeprecatedLuar/google-reviews-widget
+```
+
+which writes this to `package.json`:
+
+```json
+"google-review-widget": "github:DeprecatedLuar/google-reviews-widget"
+```
+
+The lockfile pins the commit. Run the same install command again to pick up a newer commit.
+
+Requirements: React and React DOM `>=18.3.1` (peer dependencies, provided by the site).
 
 ## Usage
 
-**Step 1**: Create a `reviews.json` file and upload it to your site (e.g., in `/public/` or `/assets/`)
-
-**Step 2**: Add this to your HTML where you want the widget to appear:
-
-```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/DeprecatedLuar/google-reviews-widget@latest/dist/style.css" />
-<div data-reviews-widget="/reviews.json"></div>
-<script src="https://cdn.jsdelivr.net/gh/DeprecatedLuar/google-reviews-widget@latest/dist/reviews-widget.js"></script>
-```
-
-Replace `/reviews.json` with the actual path to your JSON file.
-
-**That's it.** No npm install, no build step, no React required on your page.
-
-### Multiple Widgets on Same Page
-
-You can have multiple widgets with different review sources:
-
-```html
-<div data-reviews-widget="/location-a-reviews.json"></div>
-<div data-reviews-widget="/location-b-reviews.json"></div>
-```
-
-### Using in React/Vue/Angular Projects
-
-The widget works in any framework. Just include the script tag in your `index.html` or use it in components:
-
 ```jsx
-// React example
-function MyComponent() {
-  return (
-    <>
-      <div data-reviews-widget="/reviews.json"></div>
-      {/* Widget auto-mounts when script loads */}
-    </>
-  );
-}
+import ReviewsWidget from "google-review-widget";
+
+<ReviewsWidget src="/reviews.json" locale="pt-BR" />
 ```
 
-Make sure the CSS and JS are loaded in your HTML (see Step 2 above).
+No bundler configuration and no separate CSS import are needed. The package entry is a prebuilt ES module with the carousel (react-slick) compiled in, and it imports its own stylesheet.
 
-### Backward Compatibility
+### Props
 
-The old syntax still works:
+| Prop | Required | Description |
+|---|---|---|
+| `src` | yes | URL of the reviews JSON array (e.g. a file in the site's `public/`). |
+| `locale` | no | BCP-47 tag for the widget's own strings. Built in: `en`, `pt-BR`. A missing or unknown locale falls back to `en` and logs a `console.warn`. |
 
-```html
-<div id="reviews-widget" data-src="/reviews.json"></div>
-```
+Localized strings:
 
-## Version Pinning (Optional)
+| Key | `en` | `pt-BR` |
+|---|---|---|
+| expand | Read more | Ler mais |
+| collapse | Read less | Ler menos |
 
-Using `@latest` (shown above) automatically gets the newest version. If you need stability, pin to a specific version:
+## Behavior
 
-```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/DeprecatedLuar/google-reviews-widget@v1.0.3/dist/style.css" />
-<div data-reviews-widget="/reviews.json"></div>
-<script src="https://cdn.jsdelivr.net/gh/DeprecatedLuar/google-reviews-widget@v1.0.3/dist/reviews-widget.js"></script>
-```
+- Shows 3 cards above 1200px wide, 2 up to 1200px, 1 up to 768px.
+- Autoplays every 4 seconds.
+- Text longer than 150 characters is truncated with a "Read more" button. Expanding pauses autoplay; "Read less" or a pointer press anywhere outside the widget collapses it and resumes autoplay. All cards share one expanded state, so the layout stays stable.
+- Pagination shows dots below 100 reviews and a `current / total` counter from 100 up.
+- Renders nothing while loading. If the fetch fails it renders nothing and logs a `console.error`.
 
-## JSON File Format
+## JSON format
 
-The widget supports **three input formats** and auto-detects which one you're using:
+`src` must return an array of review objects. Each review is normalized from whichever of these fields it has, checked in the order listed:
 
-### Format 1: Simple (Recommended)
+| Value | Fields | If absent |
+|---|---|---|
+| Reviewer name | `name`, `authorName`, `reviewer_name` | `"Anonymous"` |
+| Rating | `stars`, `rating` | Review dropped (see below) |
+| Text | `text`, `content` | Review skipped (see below) |
+| Review link | `reviewUrl`, `authorUrl`, `review_url` | none |
+| Photo | `profilePhotoUrl`, `reviewerPhotoUrl`, `authorPhoto`, `reviewer_photo_url` | Generated avatar seeded by the reviewer name |
+
+### Format 1: Compass Apify actor
+
+The raw dataset output of the [compass/Google-Maps-Reviews-Scraper](https://apify.com/compass/google-maps-reviews-scraper) actor works as-is. The widget reads these fields and ignores the rest:
 
 ```json
 [
@@ -83,8 +74,8 @@ The widget supports **three input formats** and auto-detects which one you're us
     "name": "Jane Doe",
     "stars": 5,
     "text": "Great service!",
-    "reviewUrl": "https://maps.google.com/...",
-    "profilePhotoUrl": "https://..."
+    "reviewUrl": "https://www.google.com/maps/reviews/...",
+    "reviewerPhotoUrl": "https://lh3.googleusercontent.com/..."
   }
 ]
 ```
@@ -103,7 +94,7 @@ The widget supports **three input formats** and auto-detects which one you're us
 ]
 ```
 
-### Format 3: Scraper Format
+### Format 3: Scraper
 
 ```json
 [
@@ -117,8 +108,17 @@ The widget supports **three input formats** and auto-detects which one you're us
 ]
 ```
 
-**Notes:**
-- `reviewUrl` / `authorUrl` / `review_url` — the direct link to the Google review; used as the review ID internally
-- `profilePhotoUrl` / `authorPhoto` / `reviewer_photo_url` — optional; if omitted, generates a unique avatar per reviewer
-- Reviews with `"text": null` or `"content": null` are filtered out automatically
-- **The widget only renders if there is at least one valid review** — an empty array or all-null reviews will not display the widget
+### Skipping rules
+
+- **No text**: a review whose `text` and `content` are both missing, `null`, empty, or whitespace-only is a rating-only review. It is skipped silently.
+- **Invalid rating**: a review with text whose rating (`stars`, else `rating`) is not an integer from 1 to 5 is dropped. The widget never invents a rating; it logs one `console.error` with the number of reviews dropped.
+
+## Development
+
+```bash
+npm install
+npm run dev     # test page at http://localhost:5173 with the fixtures in dev/public/
+npm run build   # rebuilds lib/index.js and lib/style.css
+```
+
+`lib/` is committed: git dependencies are not built on install, so rebuild and commit `lib/` with every source change.
