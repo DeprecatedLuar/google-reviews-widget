@@ -127,6 +127,7 @@
   color: #202124;
   flex: 1;
   margin-bottom: 16px;
+  white-space: pre-line;
 }
 
 .read-more-btn {

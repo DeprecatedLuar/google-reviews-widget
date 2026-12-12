@@ -17,6 +17,8 @@ import "./ReviewsWidget.css";
 const TRUNCATE_LENGTH = 150;
 const MIN_STARS = 1;
 const MAX_STARS = 5;
+const MIN_DISPLAY_STARS = 4;
+const BR_TAG = /<br\s*\/?>/gi;
 const DEFAULT_LOCALE = "en";
 const STRINGS = {
   en: { readMore: "Read more", readLess: "Read less" },
@@ -24,7 +26,10 @@ const STRINGS = {
 };
 
 function pickText(r) {
-  return [r.text, r.content].find((t) => typeof t === "string" && t.trim() !== "") ?? null;
+  return [r.text, r.content]
+    .filter((t) => typeof t === "string")
+    .map((t) => t.replace(BR_TAG, "\n"))
+    .find((t) => t.trim() !== "") ?? null;
 }
 
 function isValidStars(stars) {
@@ -210,11 +215,13 @@ export default function ReviewsWidget({ src, locale }) {
             photo: r.profilePhotoUrl ?? r.reviewerPhotoUrl ?? r.authorPhoto ?? r.reviewer_photo_url ?? null
           }));
 
-        const normalized = withText.filter((r) => isValidStars(r.stars));
-        const dropped = withText.length - normalized.length;
+        const valid = withText.filter((r) => isValidStars(r.stars));
+        const dropped = withText.length - valid.length;
         if (dropped > 0) {
           console.error(`[ReviewsWidget] Dropped ${dropped} review(s) without an integer rating ${MIN_STARS}-${MAX_STARS}`);
         }
+
+        const normalized = valid.filter((r) => r.stars >= MIN_DISPLAY_STARS);
 
         if (normalized.length === 0) {
           console.error(`[ReviewsWidget] No renderable reviews found in ${src}`);

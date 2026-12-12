@@ -60,7 +60,7 @@ Localized strings:
 |---|---|---|
 | Reviewer name | `name`, `authorName`, `reviewer_name` | `"Anonymous"` |
 | Rating | `stars`, `rating` | Review dropped (see below) |
-| Text | `text`, `content` | Review skipped (see below) |
+| Text | `text`, `content` (`<br>` tags render as line breaks) | Review skipped (see below) |
 | Review link | `reviewUrl`, `authorUrl`, `review_url` | none |
 | Photo | `profilePhotoUrl`, `reviewerPhotoUrl`, `authorPhoto`, `reviewer_photo_url` | Generated avatar seeded by the reviewer name |
 
@@ -112,6 +112,7 @@ The raw dataset output of the [compass/Google-Maps-Reviews-Scraper](https://apif
 
 - **No text**: a review whose `text` and `content` are both missing, `null`, empty, or whitespace-only is a rating-only review. It is skipped silently.
 - **Invalid rating**: a review with text whose rating (`stars`, else `rating`) is not an integer from 1 to 5 is dropped. The widget never invents a rating; it logs one `console.error` with the number of reviews dropped.
+- **Low rating**: a review rated below 4 stars is skipped silently.
 
 ## Development
 
